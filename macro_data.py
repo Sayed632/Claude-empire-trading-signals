@@ -13,10 +13,14 @@ Other scripts import get_market_mood() to get a MacroContext object.
 """
 
 import re
+import json
+import os
 import requests
 import feedparser
 from datetime import datetime, timedelta
 from dataclasses import dataclass, field
+
+GIFTNIFTY_CACHE_FILE = "giftnifty_cache.json"
 
 try:
     from nltk.sentiment.vader import SentimentIntensityAnalyzer
@@ -64,12 +68,34 @@ class MacroContext:
     warnings: list = field(default_factory=list)
 
 
+def get_giftnifty_manual_cache():
+    """
+    Checks for a manually-entered GIFT Nifty bias (from giftnifty_manual.py)
+    for today's date. Returns (bias_str, 0.0) if found and fresh, else None.
+    """
+    if not os.path.exists(GIFTNIFTY_CACHE_FILE):
+        return None
+    try:
+        with open(GIFTNIFTY_CACHE_FILE, "r") as f:
+            data = json.load(f)
+        if data.get("date") == datetime.now().strftime("%Y-%m-%d"):
+            return data.get("bias", "UNKNOWN"), 0.0
+        return None  # stale (yesterday's or older)
+    except Exception:
+        return None
+
+
 def get_giftnifty_bias():
     """
-    Scrapes GIFT Nifty value from Moneycontrol's global indices page and
-    compares it to the previous Nifty 50 close to get a directional bias.
-    Returns (bias_str, points_diff) or ("UNKNOWN", 0.0) if blocked/unavailable.
+    First checks for a manually-entered bias for today (see giftnifty_manual.py).
+    If not found, falls back to scraping Moneycontrol's global indices page
+    (unreliable — most sources render this value via JavaScript).
+    Returns (bias_str, points_diff) or ("UNKNOWN", 0.0) if unavailable.
     """
+    manual = get_giftnifty_manual_cache()
+    if manual is not None:
+        return manual
+
     try:
         session = requests.Session()
         session.headers.update(NSE_HEADERS)
